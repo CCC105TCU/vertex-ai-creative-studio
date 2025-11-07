@@ -141,40 +141,39 @@ def wipe(clip1, clip2, transition_duration, direction="left-to-right"):
     transition_start = clip1.duration - transition_duration
     total_duration = clip1.duration + clip2.duration - transition_duration
 
-    clip2 = clip2.with_start(transition_start)
-
-    def make_mask_frame(t):
+    def make_frame(t):
         if t < transition_start:
-            return np.ones((height, width), dtype=np.float32)
+            # Before transition starts, show only clip1
+            return clip1.get_frame(t)
         elif t < clip1.duration:
+            # During transition, show both clips with wipe effect
+            frame1 = clip1.get_frame(t)
+            frame2 = clip2.get_frame(t - transition_start)
             progress = (t - transition_start) / transition_duration
+            
+            # Create wipe mask
             mask = np.ones((height, width), dtype=np.float32)
             if direction == "left-to-right":
                 edge_position = int(width * progress)
-                if edge_position > 0:
-                    mask[:, :edge_position] = 0.0
+                mask[:, :edge_position] = 0.0
             elif direction == "right-to-left":
                 edge_position = int(width * (1 - progress))
-                if edge_position < width:
-                    mask[:, edge_position:] = 0.0
+                mask[:, edge_position:] = 0.0
             elif direction == "top-to-bottom":
                 edge_position = int(height * progress)
-                if edge_position > 0:
-                    mask[:edge_position, :] = 0.0
+                mask[:edge_position, :] = 0.0
             elif direction == "bottom-to-top":
                 edge_position = int(height * (1 - progress))
-                if edge_position < height:
-                    mask[edge_position:, :] = 0.0
-            return mask
+                mask[edge_position:, :] = 0.0
+            
+            # Apply mask to blend frames
+            return (frame1 * mask + frame2 * (1 - mask)).astype("uint8")
         else:
-            return np.zeros((height, width), dtype=np.float32)
+            # After transition ends, show only clip2
+            return clip2.get_frame(t - transition_start)
 
-    mask_clip = VideoClip(make_mask_frame, duration=total_duration, is_mask=True)
-    clip1_masked = clip1.with_mask(mask_clip)
-
-    final_clip = CompositeVideoClip([clip2, clip1_masked], size=(width, height))
-    final_clip = final_clip.with_duration(total_duration)
-    final_clip.fps = clip1.fps
+    final_clip = VideoClip(make_frame, duration=total_duration)
+    final_clip.fps = clip1.fps  # Set fps for the new clip
 
     if clip1.audio and clip2.audio:
         audio1 = clip1.audio.with_effects([afx.AudioFadeOut(transition_duration)])
