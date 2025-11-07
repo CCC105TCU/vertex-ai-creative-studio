@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixie Compositor - Pure Frontend Video Editor</title>
+    <style>
+        /* Basic styles */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Roboto', sans-serif;
+            background-color: #f5f5f5;
+            color: #333;
+        }
+        
+        .app-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 30px;
+            color: #1976d2;
+        }
+        
+        .video-inputs {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        
+        .video-input {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .video-preview {
+            width: 320px;
+            height: 180px;
+            border: 2px dashed #ccc;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: white;
+            overflow: hidden;
+        }
+        
+        .video-preview video {
+            max-width: 100%;
+            max-height: 100%;
+        }
+        
+        .controls {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        
+        .transition-selector {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            background-color: #1976d2;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        
+        button:hover {
+            background-color: #1565c0;
+        }
+        
+        button:disabled {
+            background-color: #90caf9;
+            cursor: not-allowed;
+        }
+        
+        .output-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+        
+        .output-video {
+            width: 640px;
+            height: 360px;
+            border: 2px solid #1976d2;
+            border-radius: 8px;
+            background-color: white;
+            overflow: hidden;
+        }
+        
+        .output-video video {
+            width: 100%;
+            height: 100%;
+        }
+        
+        .progress {
+            width: 300px;
+            height: 20px;
+            border: 1px solid #ccc;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        
+        .progress-bar {
+            height: 100%;
+            background-color: #1976d2;
+            width: 0%;
+            transition: width 0.3s;
+        }
+        
+        .status {
+            text-align: center;
+            font-weight: bold;
+            color: #1976d2;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <h1>Pixie Compositor - Pure Frontend Video Editor</h1>
+        
+        <div class="video-inputs">
+            <div class="video-input">
+                <input type="file" id="video1" accept="video/*" onchange="loadVideo(event, 'preview1')">
+                <div class="video-preview" id="preview1">
+                    <span>Video 1 Preview</span>
+                </div>
+            </div>
+            <div class="video-input">
+                <input type="file" id="video2" accept="video/*" onchange="loadVideo(event, 'preview2')">
+                <div class="video-preview" id="preview2">
+                    <span>Video 2 Preview</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="controls">
+            <div class="transition-selector">
+                <label for="transition">Transition:</label>
+                <select id="transition">
+                    <option value="concat">Concatenate</option>
+                    <option value="crossfade">Crossfade</option>
+                    <option value="wipe">Wipe</option>
+                    <option value="dipToBlack">Dip to Black</option>
+                </select>
+            </div>
+            <button id="processBtn" onclick="processVideos()">Process Videos</button>
+        </div>
+        
+        <div class="output-container">
+            <div class="status" id="status">Ready</div>
+            <div class="progress">
+                <div class="progress-bar" id="progressBar"></div>
+            </div>
+            <div class="output-video" id="outputVideo">
+                <span>Output Video</span>
+            </div>
+            <button id="downloadBtn" onclick="downloadVideo()" disabled>Download Video</button>
+        </div>
+    </div>
+    
+    <script>
+        // Global variables
+        let video1File = null;
+        let video2File = null;
+        let outputVideoUrl = null;
+        let ffmpeg = null;
+        
+        // Load video preview
+        function loadVideo(event, previewId) {
+            const file = event.target.files[0];
+            const previewElement = document.getElementById(previewId);
+            
+            if (file) {
+                const videoElement = document.createElement('video');
+                videoElement.src = URL.createObjectURL(file);
+                videoElement.controls = true;
+                videoElement.muted = true;
+                videoElement.loop = true;
+                
+                previewElement.innerHTML = '';
+                previewElement.appendChild(videoElement);
+                
+                // Store the file
+                if (previewId === 'preview1') {
+                    video1File = file;
+                } else if (previewId === 'preview2') {
+                    video2File = file;
+                }
+            }
+        }
+        
+        // Initialize FFmpeg
+        async function initFFmpeg() {
+            if (ffmpeg) return;
+            
+            const { createFFmpeg } = await import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.6/dist/ffmpeg.esm.min.js');
+            ffmpeg = createFFmpeg({ log: true });
+            
+            await ffmpeg.load();
+            console.log('FFmpeg loaded');
+        }
+        
+        // Process videos
+        async function processVideos() {
+            if (!video1File || !video2File) {
+                alert('Please select both videos');
+                return;
+            }
+            
+            const processBtn = document.getElementById('processBtn');
+            const status = document.getElementById('status');
+            const progressBar = document.getElementById('progressBar');
+            
+            processBtn.disabled = true;
+            status.textContent = 'Processing...';
+            progressBar.style.width = '0%';
+            
+            try {
+                await initFFmpeg();
+                
+                // Write files to FFmpeg filesystem
+                ffmpeg.FS('writeFile', 'video1.mp4', new Uint8Array(await video1File.arrayBuffer()));
+                ffmpeg.FS('writeFile', 'video2.mp4', new Uint8Array(await video2File.arrayBuffer()));
+                
+                // Get selected transition
+                const transitionSelect = document.getElementById('transition');
+                const transition = transitionSelect.value;
+                
+                // Build FFmpeg command based on transition
+                let command = [];
+                
+                if (transition === 'concat') {
+                    // Concatenate videos
+                    command = [
+                        '-i', 'video1.mp4',
+                        '-i', 'video2.mp4',
+                        '-filter_complex', '[0:v] [0:a] [1:v] [1:a] concat=n=2:v=1:a=1 [v] [a]',
+                        '-map', '[v]',
+                        '-map', '[a]',
+                        '-c:v', 'libx264',
+                        '-c:a', 'aac',
+                        'output.mp4'
+                    ];
+                } else if (transition === 'crossfade') {
+                    // Crossfade transition
+                    command = [
+                        '-i', 'video1.mp4',
+                        '-i', 'video2.mp4',
+                        '-filter_complex', '[0:v]fade=t=out:st=2:d=1[v0]; [1:v]fade=t=in:st=0:d=1[v1]; [v0][v1]concat=n=2:v=1:a=0[v]; [0:a]afade=t=out:st=2:d=1[a0]; [1:a]afade=t=in:st=0:d=1[a1]; [a0][a1]concat=n=2:v=0:a=1[a]',
+                        '-map', '[v]',
+                        '-map', '[a]',
+                        '-c:v', 'libx264',
+                        '-c:a', 'aac',
+                        'output.mp4'
+                    ];
+                } else if (transition === 'wipe') {
+                    // Wipe transition (simple version)
+                    command = [
+                        '-i', 'video1.mp4',
+                        '-i', 'video2.mp4',
+                        '-filter_complex', '[0:v]drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[v0]; [1:v][v0]overlay=0:0:enable=between(t\,2\,3)[v]; [0:a]afade=t=out:st=2:d=1[a0]; [1:a]afade=t=in:st=0:d=1[a1]; [a0][a1]concat=n=2:v=0:a=1[a]',
+                        '-map', '[v]',
+                        '-map', '[a]',
+                        '-c:v', 'libx264',
+                        '-c:a', 'aac',
+                        'output.mp4'
+                    ];
+                } else if (transition === 'dipToBlack') {
+                    // Dip to black transition
+                    command = [
+                        '-i', 'video1.mp4',
+                        '-i', 'video2.mp4',
+                        '-filter_complex', '[0:v]fade=t=out:st=2:d=1:alpha=1[v0]; [1:v]fade=t=in:st=0:d=1:alpha=1[v1]; [v0][v1]concat=n=2:v=1:a=0[v]; [0:a]afade=t=out:st=2:d=1[a0]; [1:a]afade=t=in:st=0:d=1[a1]; [a0][a1]concat=n=2:v=0:a=1[a]',
+                        '-map', '[v]',
+                        '-map', '[a]',
+                        '-c:v', 'libx264',
+                        '-c:a', 'aac',
+                        'output.mp4'
+                    ];
+                }
+                
+                // Run FFmpeg command
+                await ffmpeg.run(...command);
+                
+                // Read output file
+                const data = ffmpeg.FS('readFile', 'output.mp4');
+                const blob = new Blob([data.buffer], { type: 'video/mp4' });
+                outputVideoUrl = URL.createObjectURL(blob);
+                
+                // Display output video
+                const outputVideoElement = document.getElementById('outputVideo');
+                const videoElement = document.createElement('video');
+                videoElement.src = outputVideoUrl;
+                videoElement.controls = true;
+                videoElement.muted = true;
+                videoElement.loop = true;
+                
+                outputVideoElement.innerHTML = '';
+                outputVideoElement.appendChild(videoElement);
+                
+                // Update UI
+                status.textContent = 'Processing complete!';
+                progressBar.style.width = '100%';
+                document.getElementById('downloadBtn').disabled = false;
+                
+            } catch (error) {
+                console.error('Error processing videos:', error);
+                status.textContent = 'Error: ' + error.message;
+            } finally {
+                processBtn.disabled = false;
+            }
+        }
+        
+        // Download video
+        function downloadVideo() {
+            if (!outputVideoUrl) return;
+            
+            const a = document.createElement('a');
+            a.href = outputVideoUrl;
+            a.download = 'output.mp4';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+    </script>
+</body>
+</html>

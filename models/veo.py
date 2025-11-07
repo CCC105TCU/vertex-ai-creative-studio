@@ -52,11 +52,20 @@ def generate_video(request: VideoGenerationRequest) -> tuple[str, str]:
     """Generate a video based on a request object using the genai SDK.
     This function handles text-to-video, image-to-video, and interpolation.
     """
-    model_config = get_veo_model_config(request.model_version_id)
-    if not model_config:
-        raise GenerationError(
-            f"Unsupported VEO model version: {request.model_version_id}"
-        )
+    # Check if this is an interpolation (extension) request
+    is_interpolation = request.reference_image_gcs and request.last_reference_image_gcs
+    
+    # For interpolation, always use Veo 2.0 model for compatibility
+    if is_interpolation:
+        model_config = get_veo_model_config("2.0")
+        if not model_config:
+            raise GenerationError(f"Unsupported VEO model version: 2.0")
+    else:
+        model_config = get_veo_model_config(request.model_version_id)
+        if not model_config:
+            raise GenerationError(
+                f"Unsupported VEO model version: {request.model_version_id}"
+            )
 
     # Prepare Generation Configuration
     # Start with the default from the model config
